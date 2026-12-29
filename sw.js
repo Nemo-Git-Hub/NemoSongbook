@@ -1,9 +1,9 @@
-const CACHE='nemo-songbook-v0.1.6';
-const assets=['./index.html','./style.css?v=016','./app.js?v=016','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='nemo-songbook-v0.1.7';
+const assets=['./index.html','./style.css?v=017','./app.js?v=017','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const url=path=>new URL(path,self.registration.scope).href;
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const responses=await Promise.all(assets.map(path=>fetch(url(path),{cache:'no-store'})));
- if(responses.some(r=>!r.ok)||!(await responses[0].clone().text()).includes('app.js?v=016')||!(await responses[2].clone().text()).includes('nemo-songbook-v0.1.6'))throw Error('Incomplete release');
+ if(responses.some(r=>!r.ok)||!(await responses[0].clone().text()).includes('app.js?v=017')||!(await responses[2].clone().text()).includes('nemo-songbook-v0.1.7'))throw Error('Incomplete release');
  const cache=await caches.open(CACHE);
  await Promise.all(assets.map((path,i)=>cache.put(url(path),responses[i])));
  await self.skipWaiting()
