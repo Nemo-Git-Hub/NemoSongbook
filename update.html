@@ -1,0 +1,32 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>Nemo Songbook · Обновление</title>
+<style>body{font:18px system-ui;margin:10vh auto;max-width:620px;background:#122134;color:white;padding:24px}a{color:#90caff}p{line-height:1.55}</style>
+<h1>Nemo Songbook · 0.1.5</h1><p id="result">Проверяем офлайн-копию…</p>
+<p id="db"></p><a hidden href="./" id="open">Открыть песенник →</a>
+<script>
+(async()=>{
+ const result=document.querySelector('#result');
+ try{
+ if(location.hostname==='127.0.0.1'){location.replace('http://localhost:'+location.port+location.pathname);return}
+ const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+ await reg.update();
+ let ok=false;
+ for(let i=0;i<60&&!ok;i++){
+ await new Promise(resolve=>setTimeout(resolve,250));
+ const worker=navigator.serviceWorker.controller;
+ if(!worker||worker.state!=='activated')continue;
+ const keys=await caches.keys();
+ if(!keys.includes('nemo-songbook-v0.1.5'))continue;
+ const cache=await caches.open('nemo-songbook-v0.1.5');
+ ok=(await cache.keys()).length===6&&!(reg.installing||reg.waiting)
+ }
+ if(!ok)throw Error('Не удалось подтвердить обновление. Закройте другие вкладки песенника и повторите.');
+ result.textContent='Офлайн-копия 0.1.5 установлена. Адрес библиотеки — '+location.origin;
+ document.querySelector('#open').hidden=false;
+ const req=indexedDB.open('nemo-songbook');
+ const report=t=>document.querySelector('#db').textContent=t;
+ req.onupgradeneeded=()=>{req.transaction.abort();report('База не найдена. Проверьте профиль Chrome и прежний адрес.')};
+ req.onsuccess=()=>{const db=req.result;const read=db.transaction('data').objectStore('data').get('library');
+ read.onsuccess=()=>{report('В этом профиле песен — '+(read.result?.songs?.length||0)+', папок — '+(read.result?.folders?.length||0)+'. Если число неожиданное, не заменяйте библиотеку.');db.close()}}
+ }catch(e){result.textContent=e.message}
+})()
+</script></html>
