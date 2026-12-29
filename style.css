@@ -48,3 +48,16 @@ dialog progress{width:100%;accent-color:var(--accent)}
 .favorite{display:block;margin:12px auto;color:var(--chord)}
 .favorite[aria-pressed=true]{border-color:var(--chord);font-weight:600}
 .positionInfo{text-align:center;font-size:15px;line-height:1.45;font-weight:600;margin:0 auto 12px;color:var(--ink);max-width:34ch}
+
+.gripGrid{display:grid;grid-template-columns:24px repeat(6,minmax(0,1fr));align-items:center;text-align:center;max-width:380px;margin:12px auto;color:var(--sub);font-variant-numeric:tabular-nums}
+.gripGrid button{padding:0;min-width:0;min-height:44px;color:var(--ink);border:0}
+.gripGrid .gripCell{border-radius:0;border-bottom:1px solid var(--sub);background:linear-gradient(to right,transparent calc(50% - .8px),var(--sub) calc(50% - .8px),var(--sub) calc(50% + .8px),transparent calc(50% + .8px))}
+.gripCell span{display:inline-grid;place-items:center;background:var(--accent);color:white;border-radius:50%;width:30px;height:30px;font-weight:700}
+.toolbar button[aria-pressed=true]{background:var(--accent);color:white}
+#modalBody:has(.gripGrid) .toolbar{justify-content:center;margin:10px 0;gap:5px}
+#modalBody:has(.gripGrid) .toolbar button{min-width:34px;padding:6px 9px}
+.gripError:not(:empty){border-left:3px solid #e55657;padding:5px 10px}
+#modalBody .favorite{margin-bottom:10px}
+.gripCell{position:relative}
+.gripCell span{position:relative;pointer-events:none}
+.gripCell .barStrip{position:absolute;height:14px;top:calc(50% - 7px);width:auto;border-radius:0}
