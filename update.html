@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><title>Nemo Songbook · Обновление</title>
 <style>body{font:18px system-ui;margin:10vh auto;max-width:620px;background:#122134;color:white;padding:24px}a{color:#90caff}p{line-height:1.55}</style>
-<h1>Nemo Songbook · 0.1.8</h1><p id="result">Проверяем офлайн-копию…</p>
+<h1>Nemo Songbook · 0.1.9</h1><p id="result">Проверяем офлайн-копию…</p>
 <p id="db"></p><a hidden href="./" id="open">Открыть песенник →</a>
 <script>
 (async()=>{
@@ -15,12 +15,12 @@
  const worker=navigator.serviceWorker.controller;
  if(!worker||worker.state!=='activated')continue;
  const keys=await caches.keys();
- if(!keys.includes('nemo-songbook-v0.1.8'))continue;
- const cache=await caches.open('nemo-songbook-v0.1.8');
+ if(!keys.includes('nemo-songbook-v0.1.9'))continue;
+ const cache=await caches.open('nemo-songbook-v0.1.9');
  ok=(await cache.keys()).length===6&&!(reg.installing||reg.waiting)
  }
  if(!ok)throw Error('Не удалось подтвердить обновление. Закройте другие вкладки песенника и повторите.');
- result.textContent='Офлайн-копия 0.1.8 установлена. Адрес библиотеки — '+location.origin;
+ result.textContent='Офлайн-копия 0.1.9 установлена. Адрес библиотеки — '+location.origin;
  document.querySelector('#open').hidden=false;
  const req=indexedDB.open('nemo-songbook');
  const report=t=>document.querySelector('#db').textContent=t;
