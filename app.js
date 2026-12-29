@@ -3,10 +3,10 @@ const $=id=>document.getElementById(id),uid=()=>crypto.randomUUID?.()||Date.now(
 let db,state={songs:[],folders:[]},song=null,editing=false,history=[],playing=false,raf=0,last=0,carry=0,wake=null,drag=null,toastTimer,queue=Promise.resolve();
 async function offlineStatus(){
  const node=$('offline');
- if(!(await caches.keys()).includes('nemo-songbook-v0.1.6')){node.textContent='Офлайн-копия ещё не установлена. Откройте update.html при работающем сервере.';return}
- const cache=await caches.open('nemo-songbook-v0.1.6');
- const ok=(await Promise.all(['./index.html','./app.js?v=016','./style.css?v=016'].map(x=>cache.match(x)))).every(Boolean);
- node.textContent=ok?'Офлайн-копия 0.1.6 готова':'Офлайн-копия не готова. Обновите страницу при работающем сервере.'
+ if(!(await caches.keys()).includes('nemo-songbook-v0.1.7')){node.textContent='Офлайн-копия ещё не установлена. Откройте update.html при работающем сервере.';return}
+ const cache=await caches.open('nemo-songbook-v0.1.7');
+ const ok=(await Promise.all(['./index.html','./app.js?v=017','./style.css?v=017'].map(x=>cache.match(x)))).every(Boolean);
+ node.textContent=ok?'Офлайн-копия 0.1.7 готова':'Офлайн-копия не готова. Обновите страницу при работающем сервере.'
 }
 function openDB(){return new Promise((ok,no)=>{const r=indexedDB.open('nemo-songbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function read(){return new Promise((ok,no)=>{const r=db.transaction('data').objectStore('data').get('library');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
@@ -81,9 +81,40 @@ function openSong(id){stop();song=state.songs.find(s=>s.id===id);if(!song)return
 
 function validChord(v){return v.length<=40&&/^[A-GH](?:[#b♯♭])?(?:m|maj|min|dim|aug|sus|add|alt|no|M|°|ø|[+0-9(),#b♯♭Δ-])*(?:\/[A-GH][#b♯♭]?)?$/.test(v)}
 function chars(s){return Array.from(s)}
-function parse(text){const raw=text.replace(/\r/g,'').replace(/&#x20;|&nbsp;/g,' ').split('\n');let out=[],pending=[];for(let i=0;i<raw.length;i++){let line=raw[i];if(/^\s*\*\*[A-GH].*\*\*\s*$/.test(line))line=line.replace(/\*\*/g,'');const tokens=[...line.matchAll(/\S+/g)];if(tokens.length&&tokens.every(m=>validChord(m[0]))){pending.push(...tokens.map(m=>({name:m[0],at:chars(line.slice(0,m.index)).length})));continue}let lyric='',cs=[];let p=0;for(const m of line.matchAll(/\[([^\]]+)\]/g)){if(!validChord(m[1]))continue;lyric+=line.slice(p,m.index);cs.push({name:m[1],at:chars(lyric).length});p=m.index+m[0].length}lyric+=line.slice(p);if(pending.length){if(pending.length>1&&pending.every(c=>c.at===0))pending.forEach((c,j)=>c.at=j*Math.max(5,Math.round((chars(lyric).length-1)/(pending.length-1))));cs.unshift(...pending);pending=[]}out.push({text:lyric,chords:cs.map(c=>({...c,id:uid(),at:c.at}))})}if(pending.length){let end=0;out.push({text:'',chords:pending.map(c=>{const at=Math.max(end,c.at);end=at+c.name.length+2;return {...c,id:uid(),at}})})};return out.length?out:[{text:'',chords:[]}]}
+// Normalize only prospective chord tokens. Keep the original lyric verbatim.
+function importedChord(token){
+ const latin={'А':'A','В':'B','С':'C','Е':'E','Н':'H','М':'M','м':'m','а':'a','і':'i'};
+ const name=token.replace(/[АВСЕНМмаі]/gu,c=>latin[c]);
+ return validChord(name)?name:null;
+}
+function chordRow(source){
+ const line=source.replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufe0f]/gu,'')
+   .replace(/&(?:nbsp|#(?:160|32|xa0|x20));/gi,' ')
+   .replace(/\*\*([^*\s]+)\*\*/g,'$1').replace(/\t/g,'    ');
+ const result=[];
+ let evidence=false, last=0, col=0;
+ for(const m of line.matchAll(/[^\s|‖¦;:]+/gu)){
+   const token=m[0].replace(/,$/,'').replace(/^\((.+)\)$/,'$1');
+   const name=importedChord(token);
+   if(!name)return null;
+   evidence ||= /[A-H0-9#♯♭]/.test(token)||name.length>1;
+   col+=chars(line.slice(last,m.index)).length;
+   result.push({name,at:col});
+   last=m.index;
+ }
+ return result.length && (evidence||result.length>=3)?result:null;
+}
+function parse(text){const raw=text.replace(/\r\n?/g,'\n').replace(/&#x20;|&nbsp;/gi,' ').split('\n');let out=[],pending=[];for(let i=0;i<raw.length;i++){
+ const line=raw[i],row=chordRow(line);
+ if(row){pending.push(...row);continue}
+ let lyric='',cs=[];let p=0;for(const m of line.matchAll(/\[([^\]]+)\]/g)){const name=importedChord(m[1].replace(/[\u200b-\u200f\ufeff]/g,''));if(!name)continue;lyric+=line.slice(p,m.index);cs.push({name,at:chars(lyric).length});p=m.index+m[0].length}lyric+=line.slice(p);if(pending.length){if(pending.length>1&&pending.every(c=>c.at===0))pending.forEach((c,j)=>c.at=j*Math.max(5,Math.round((chars(lyric).length-1)/(pending.length-1))));cs.unshift(...pending);pending=[]}out.push({text:lyric,chords:cs.map(c=>({...c,id:uid(),at:c.at}))})}if(pending.length){let end=0;out.push({text:'',chords:pending.map(c=>{const at=Math.max(end,c.at);end=at+c.name.length+2;return {...c,id:uid(),at}})})};return out.length?out:[{text:'',chords:[]}]}
 function format(lines){return lines.map(l=>{const a=l.text||l.chords.length?padded(l):[],map=new Map();for(const c of l.chords){if(!map.has(c.at))map.set(c.at,[]);map.get(c.at).push(`[${c.name}]`)}return a.length?a.map((x,i)=>(map.get(i)||[]).join('')+x).join(''):(map.get(0)||[]).join('')}).join('\n')}
-function songForm(existing=null,metaOnly=false){const [b,a]=modal(existing?'Редактирование песни':'Добавить песню');const [lt,t]=field('Название','text',existing?.title||''),[la,artist]=field('Исполнитель','text',existing?.artist||''),[lf,f]=field('Папка','select');folderOptions(f,false,existing?.folder||'');b.append(lt,la,lf);let input;if(!metaOnly){const [ll,i]=field('Текст с аккордами','textarea',existing?format(existing.lines):'');input=i;i.placeholder='[Am]Первый [G]аккорд\nили аккорды отдельной строкой над текстом';b.append(ll,el('p','Можно вставить строки с аккордами над текстом или формат [Am]слово. При неточной вставке поправьте позиции в редакторе.','muted'))}a.append(button('Отмена',done),button('Сохранить',()=>{if(!t.value.trim()){t.focus();return}if(!metaOnly&&!input.value.trim()){input.focus();return}if(existing){mutate(()=>{existing.title=t.value.trim();existing.artist=artist.value.trim();existing.folder=f.value;if(!metaOnly)existing.lines=parse(input.value)});done();renderSong()}else{const s={id:uid(),title:t.value.trim(),artist:artist.value.trim(),folder:f.value,lines:parse(input.value),speed:30,font:22,key:0,updated:Date.now()};initNotation(s);state.songs.push(s);save();done();openSong(s.id);toast('Песня сохранена')}},'primary'))}
+function songForm(existing=null,metaOnly=false){const [b,a]=modal(existing?'Редактирование песни':'Добавить песню');const [lt,t]=field('Название','text',existing?.title||''),[la,artist]=field('Исполнитель','text',existing?.artist||''),[lf,f]=field('Папка','select');folderOptions(f,false,existing?.folder||'');b.append(lt,la,lf);let input;if(!metaOnly){const [ll,i]=field('Текст с аккордами','textarea',existing?format(existing.lines):'');input=i;i.placeholder='[Am]Первый [G]аккорд\nили аккорды отдельной строкой над текстом';b.append(ll,button('Распознать аккорды',()=>{
+ const next=format(parse(i.value));
+ if(next===i.value){toast('Новых аккордов не найдено');return}
+ const y=i.scrollTop;i.value=next;i.scrollTop=y;
+ toast('Проверьте аккорды в квадратных скобках и сохраните песню')
+}),el('p','Можно вставить строки с аккордами над текстом или формат [Am]слово. При неточной вставке поправьте позиции в редакторе.','muted'))}a.append(button('Отмена',done),button('Сохранить',()=>{if(!t.value.trim()){t.focus();return}if(!metaOnly&&!input.value.trim()){input.focus();return}if(existing){mutate(()=>{existing.title=t.value.trim();existing.artist=artist.value.trim();existing.folder=f.value;if(!metaOnly)existing.lines=parse(input.value)});done();renderSong()}else{const s={id:uid(),title:t.value.trim(),artist:artist.value.trim(),folder:f.value,lines:parse(input.value),speed:30,font:22,key:0,updated:Date.now()};initNotation(s);state.songs.push(s);save();done();openSong(s.id);toast('Песня сохранена')}},'primary'))}
 function mutate(fn,undoable=true){if(!song)return;if(undoable){history.push(clone(song));if(history.length>50)history.shift()}fn();song.updated=Date.now();save();if($('undo'))$('undo').disabled=!history.length}
 function undo(){if(!history.length)return;const s=history.pop();Object.assign(song,s,{updated:Date.now()});save();renderSong()}
 const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FLATS=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
@@ -176,7 +207,7 @@ function settings(){
 function section(name){
  const [b,a]=modal(name),back=button('← Назад',settings,'back');a.append(back);
  if(name==='О программе'){
- b.append(el('h3','Nemo Songbook · 0.1.6'),el('p','Автор — Nemo'),el('p','Создано 13.12.2026'),el('p','Обновлено 29.12.2026'),el('p','Хранилище · '+location.origin,'muted'));return
+ b.append(el('h3','Nemo Songbook · 0.1.7'),el('p','Автор — Nemo'),el('p','Создано 13.12.2026'),el('p','Обновлено 29.12.2026'),el('p','Хранилище · '+location.origin,'muted'));return
  }
  if(name==='Управление клавишами'){
  for(const [k,v] of [['Пробел','Старт и пауза прокрутки'],['← / →','Медленнее / быстрее'],['↑ / ↓','Прокрутить страницу'],['⌘ ↑ / ⌘ ↓','В начало / в конец'],['Enter','Подтвердить аккорд или папку'],['Esc','Закрыть окно']]){
