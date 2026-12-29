@@ -3,10 +3,10 @@ const $=id=>document.getElementById(id),uid=()=>crypto.randomUUID?.()||Date.now(
 let db,state={songs:[],folders:[]},song=null,editing=false,history=[],playing=false,raf=0,last=0,carry=0,wake=null,drag=null,toastTimer,queue=Promise.resolve();
 async function offlineStatus(){
  const node=$('offline');
- if(!(await caches.keys()).includes('nemo-songbook-v0.1.8')){node.textContent='Офлайн-копия ещё не установлена. Откройте update.html при работающем сервере.';return}
- const cache=await caches.open('nemo-songbook-v0.1.8');
- const ok=(await Promise.all(['./index.html','./app.js?v=018','./style.css?v=018'].map(x=>cache.match(x)))).every(Boolean);
- node.textContent=ok?'Офлайн-копия 0.1.8 готова':'Офлайн-копия не готова. Обновите страницу при работающем сервере.'
+ if(!(await caches.keys()).includes('nemo-songbook-v0.1.9')){node.textContent='Офлайн-копия ещё не установлена. Откройте update.html при работающем сервере.';return}
+ const cache=await caches.open('nemo-songbook-v0.1.9');
+ const ok=(await Promise.all(['./index.html','./app.js?v=019','./style.css?v=019'].map(x=>cache.match(x)))).every(Boolean);
+ node.textContent=ok?'Офлайн-копия 0.1.9 готова':'Офлайн-копия не готова. Обновите страницу при работающем сервере.'
 }
 function openDB(){return new Promise((ok,no)=>{const r=indexedDB.open('nemo-songbook',1);r.onupgradeneeded=()=>r.result.createObjectStore('data');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function read(){return new Promise((ok,no)=>{const r=db.transaction('data').objectStore('data').get('library');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
@@ -65,7 +65,7 @@ function cleanExtras(data,songs){
  if(Array.isArray(data.favorites))for(const x of data.favorites){
  if(typeof x?.key==='string'&&typeof x.shape==='string')favorites.push({key:x.key,shape:x.shape})
  }
- return {lists,favorites}
+ return {lists,favorites,grips:cleanGrips(data.grips)}
 }
 
 function renderLibrary(){const filter=$('folders'),old=filter.options.length?filter.value:'*';
@@ -210,9 +210,16 @@ function help(b){
  b.append(box)
 }
 function backdrop(d){
+ let outside=false;
+ d.addEventListener('pointerdown',e=>{
+  const r=d.getBoundingClientRect();
+  outside=e.button===0&&e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)
+ },true);
+ d.addEventListener('pointercancel',()=>{outside=false});
  d.addEventListener('click',e=>{
  const r=d.getBoundingClientRect();
- if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close()
+ const started=outside;outside=false;
+ if(started&&e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close()
  })
 }
 backdrop($('modal'));
@@ -236,7 +243,7 @@ function settings(){
 function section(name){
  const [b,a]=modal(name),back=button('← Назад',settings,'back');a.append(back);
  if(name==='О программе'){
- b.append(el('h3','Nemo Songbook · 0.1.8'),el('p','Автор — Nemo'),el('p','Создано 13.12.2026'),el('p','Обновлено 29.12.2026'),el('p','Хранилище · '+location.origin,'muted'));return
+ b.append(el('h3','Nemo Songbook · 0.1.9'),el('p','Автор — Nemo'),el('p','Создано 13.12.2026'),el('p','Обновлено 29.12.2026'),el('p','Хранилище · '+location.origin,'muted'));return
  }
  if(name==='Управление клавишами'){
  for(const [k,v] of [['Пробел','Старт и пауза прокрутки'],['← / →','Медленнее / быстрее'],['↑ / ↓','Прокрутить страницу'],['⌘ ↑ / ⌘ ↓','В начало / в конец'],['Enter','Подтвердить аккорд или папку'],['Esc','Закрыть окно']]){
@@ -332,7 +339,7 @@ async function backup(){
  try{
  const f=exportFile(date);download(f);
  const [body,actions]=modal('Резервная копия создана');
- body.append(el('strong',name),el('p','Песен — '+state.songs.length+' · Папок — '+state.folders.length+' · '+f.size.toLocaleString('ru')+' байт'),el('p','Файл передан браузеру для сохранения. '+where));
+ body.append(el('strong',name),el('p','Песен — '+state.songs.length+' · Папок — '+state.folders.length+' · Аппликатур — '+(state.grips||[]).length+' · '+f.size.toLocaleString('ru')+' байт'),el('p','Файл передан браузеру для сохранения. '+where));
  actions.append(button('ОК',done,'primary'))
  }catch(e){notice('Не удалось создать копию',e.message)}
 }
@@ -568,7 +575,7 @@ function voicings(name){
  }
  }
  const selected=state.favorites?.find(x=>x.key===favoriteKey(name))?.shape;
- if(selected&&!variants.some(f=>f.join(',')===selected)){
+ if(selected&&!selected.startsWith('@')&&!variants.some(f=>f.join(',')===selected)){
  const previous=computed(name).find(f=>f.join(',')===selected);
  if(previous)variants.push(previous)
  }
@@ -578,27 +585,198 @@ function voicings(name){
 }
 
 function computed(name){name=name.replaceAll('♯','#').replaceAll('♭','b');const m=name.match(/^([A-GH](?:[#b♯♭])?)([^/]*)(?:\/([A-GH](?:[#b♯♭])?))?$/);let out=Object.hasOwn(shapes,name)?[{f:shapes[name],score:-100}]:[];if(!m)return out.map(x=>x.f);const root=rootNum(m[1]),s=m[2],table={'':[0,4,7],m:[0,3,7],min:[0,3,7],maj:[0,4,7],7:[0,4,7,10],m7:[0,3,7,10],maj7:[0,4,7,11],M7:[0,4,7,11],6:[0,4,7,9],m6:[0,3,7,9],sus2:[0,2,7],sus4:[0,5,7],sus:[0,5,7],dim:[0,3,6],'°':[0,3,6],dim7:[0,3,6,9],m7b5:[0,3,6,10],'ø':[0,3,6,10],aug:[0,4,8],'+':[0,4,8],add9:[0,4,7,2],madd9:[0,3,7,2],9:[0,4,7,10,2],m9:[0,3,7,10,2],maj9:[0,4,7,11,2],'7sus4':[0,5,7,10],'7b5':[0,4,6,10],'7#5':[0,4,8,10],5:[0,7]};table[s]=intervals(s,table);if(root<0||!table[s])return out.map(x=>x.f);const notes=table[s].map(n=>(n+root)%12),bass=m[3]?rootNum(m[3]):root;if(bass<0)return [];const allowed=new Set([...notes,bass]),seen=new Set(out.map(x=>x.f.join(',')));for(let start=1;start<=10;start++){const opts=tuning.map(n=>[-1,...[0,start,start+1,start+2,start+3].filter(f=>allowed.has((n+f)%12))]);function visit(a,i){if(i===6){let sound=a.map((f,j)=>f<0?-1:(tuning[j]+f)%12);if(sound.find(n=>n>=0)!==bass||sound.filter(n=>n>=0).length<3||!notes.every(n=>sound.includes(n)))return;let pressed=a.filter(f=>f>0),distinct=new Set(pressed).size;if(pressed.length>4&&distinct>2)return;const sig=a.join(',');if(seen.has(sig))return;seen.add(sig);out.push({f:a.slice(),score:Math.max(0,...pressed)*1.8+a.filter(f=>f<0).length*2+distinct*1.5+pressed.length*.5});return}for(const f of opts[i])visit([...a,f],i+1)}visit([],0)}return out.filter(x=>fingering(name,x.f)).sort((a,b)=>a.score-b.score).map(x=>x.f)}
-function diagram(name,frets){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 240 250');svg.classList.add('diagram');svg.setAttribute('role','img');svg.setAttribute('aria-label',`${name}: ${frets.join(', ')}`);function add(tag,attrs,t){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(t!=null)e.textContent=t;svg.append(e)}const pressed=frets.filter(f=>f>0),start=pressed.length&&Math.max(...pressed)>4?Math.min(...pressed):1;for(let i=0;i<5;i++)add('line',{x1:42,y1:42+i*42,x2:197,y2:42+i*42,stroke:'currentColor','stroke-width':i===0&&start===1?5:1});const known=fingering(name,frets)||[];
+function diagram(name,frets,digits){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 240 250');svg.classList.add('diagram');svg.setAttribute('role','img');svg.setAttribute('aria-label',`${name}: ${frets.join(', ')}`);function add(tag,attrs,t){const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(t!=null)e.textContent=t;svg.append(e)}const pressed=frets.filter(f=>f>0),start=pressed.length&&Math.max(...pressed)>4?Math.min(...pressed):1;const count=Math.max(4,...pressed.map(f=>f-start+1));svg.setAttribute("viewBox","0 0 240 "+(82+count*42));for(let i=0;i<=count;i++)add('line',{x1:42,y1:42+i*42,x2:197,y2:42+i*42,stroke:'currentColor','stroke-width':i===0&&start===1?5:1});const known=digits||fingering(name,frets)||[];
  for(let finger=1;finger<=4;finger++){
  const left=known.indexOf(finger),right=known.lastIndexOf(finger);
  if(left>=0&&right>left)add('rect',{x:32+left*31,y:32+(frets[left]-start+.5)*42,width:20+(right-left)*31,height:20,rx:10,fill:'#165ca9'})
  }
- for(let i=0;i<6;i++){let x=42+i*31,f=frets[i];add('line',{x1:x,y1:42,x2:x,y2:210,stroke:'currentColor','stroke-width':1.8-i*.15});add('text',{x,y:233,'text-anchor':'middle',fill:'currentColor','font-size':12},['E','A','D','G','B','E'][i]);if(f===-1)add('text',{x,y:31,'text-anchor':'middle',fill:'currentColor','font-size':22},'×');else if(f===0)add('circle',{cx:x,cy:24,r:6,fill:'none',stroke:'currentColor','stroke-width':2});else {add('circle',{cx:x,cy:42+(f-start+.5)*42,r:10,fill:'#165ca9'});if(known?.[i])add('text',{x,y:46+(f-start+.5)*42,'text-anchor':'middle',fill:'white','font-size':12},known[i])}}for(let i=0;i<4;i++)add('text',{x:20,y:67+i*42,'text-anchor':'middle','font-size':12,fill:'currentColor'},start+i);return svg}
-function showChord(name=''){const [b,a]=modal(name||'Справочник аккордов'),[label,input]=field('Название аккорда','text',name),area=el('div');if(name)b.append(area);else b.append(label,area);let current=0;function draw(){const n=input.value.trim(),std=canonical(n,systemOf()),v=voicings(std);area.replaceChildren();if(!v.length){area.append(el('p','Нет схемы для этого обозначения. Попробуйте другое написание.','muted'));return}current=clamp(current,0,v.length-1);if(name)area.append(diagram(std,v[current]));else area.append(el('h2',n),diagram(std,v[current]),el('p',`Лады от 6-й до 1-й струны: ${v[current].map(f=>f<0?'×':f).join(' · ')}`,'muted'));const position=layouts(std).find(x=>x.f.join()===v[current].join());
- if(position){
- const bass=displayName(FLATS[position.bass],systemOf());
- const title=position.inversion?n.split('/')[0]+'/'+bass+' · ':'';
- area.append(el('p',title+position.label,'positionInfo'))
+ for(let i=0;i<6;i++){let x=42+i*31,f=frets[i];add('line',{x1:x,y1:42,x2:x,y2:42+count*42,stroke:'currentColor','stroke-width':1.8-i*.15});add('text',{x,y:65+count*42,'text-anchor':'middle',fill:'currentColor','font-size':12},['E','A','D','G','B','E'][i]);if(f===-1)add('text',{x,y:31,'text-anchor':'middle',fill:'currentColor','font-size':22},'×');else if(f===0)add('circle',{cx:x,cy:24,r:6,fill:'none',stroke:'currentColor','stroke-width':2});else {add('circle',{cx:x,cy:42+(f-start+.5)*42,r:10,fill:'#165ca9'});if(known?.[i])add('text',{x,y:46+(f-start+.5)*42,'text-anchor':'middle',fill:'white','font-size':12},known[i])}}for(let i=0;i<count;i++)add('text',{x:20,y:67+i*42,'text-anchor':'middle','font-size':12,fill:'currentColor'},start+i);return svg}
+function six(a,min,max){return Array.isArray(a)&&a.length===6&&a.every(x=>Number.isInteger(x)&&x>=min&&x<=max)}
+function gripText(f){return f.map(n=>n<0?'x':n).join(f.some(n=>n>9)?' ':'')}
+function readGrip(raw){
+ let s=raw.trim().replace(/[ХхX×]/g,'x');
+ if(s.startsWith('[')&&s.endsWith(']'))s=s.slice(1,-1).trim();
+ const parts=/^[x0-9]{6}$/.test(s)?[...s]:s.split(/\s*-\s*|\s+/);
+ if(parts.length!==6||parts.some(v=>! /^(x|\d{1,2})$/.test(v)))return null;
+ const f=parts.map(v=>v==='x'?-1:Number(v));
+ return six(f,-1,24)?f:null
+}
+function gripError(g){
+ if(!six(g.f,-1,24)||!six(g.d,0,4)||!g.f.some(v=>v>=0))return 'Укажите шесть струн и оставьте хотя бы одну звучащей';
+ if(g.d.some((n,i)=>n&&g.f[i]<=0))return 'Палец можно указать только на зажатой струне';
+ for(let n=1;n<=4;n++){
+  const i=g.d.indexOf(n),j=g.d.lastIndexOf(n);
+  if(i<0||i===j)continue;
+  if(g.f.slice(i,j+1).some((v,k)=>v<g.f[i]||g.d[k+i]===n&&v!==g.f[i]))return 'Проверьте баррэ пальца '+n+' и струны между его краями'
  }
- const nav=el('div',null,'chordnav');nav.append(button('‹',()=>{current=Math.max(0,current-1);draw()}),el('span',`${current+1} / ${v.length}`),button('›',()=>{current=Math.min(v.length-1,current+1);draw()}));if(v.length>1){
- const chosen=state.favorites?.some(x=>x.key===favoriteKey(std)&&x.shape===v[current].join(','));
- const mark=button(chosen?'★ Основная · снять':'☆ Сделать основной',()=>{
- chooseShape(std,v[current]);current=0;draw()
- },'favorite');
- mark.setAttribute('aria-pressed',String(!!chosen));area.append(nav,mark)
+ return ''
+}
+function cleanGrips(list=[]){
+ const ids=new Set();
+ if(!Array.isArray(list))throw Error('Повреждён список аппликатур');
+ return list.map(g=>{
+  if(!g||typeof g.id!=='string'||!g.id||ids.has(g.id)||typeof g.key!=='string'||!validChord(g.key)||gripError(g))throw Error('Некорректная аппликатура в копии');
+  ids.add(g.id);return {id:g.id,key:g.key,f:g.f.slice(),d:g.d.slice(),updated:Number(g.updated)||0}
+ })
+}
+function gripVariants(std){
+ const key=favoriteKey(std),fav=state.favorites?.find(x=>x.key===key)?.shape;
+ const mine=(state.grips||[]).filter(g=>g.key===key);
+ const builtin=voicings(std).map(f=>({f,d:fingering(std,f)||Array(6).fill(0)}));
+ const all=[...mine,...builtin],idx=all.findIndex(g=>gripRef(g)===fav);
+ if(idx>0)moveItem(all,idx,0);
+ return all
+}
+function gripRef(g){return g.id?'@'+g.id:g.f.join(',')}
+function gripEditor(n,std,source,edit,back){
+ const [body,actions]=modal((edit?'Изменить аппликатуру · ':'Добавить аппликатуру · ')+n);
+ const f=source?source.f.slice():Array(6).fill(-1),d=source?source.d.slice():Array(6).fill(0);
+ const [lab,input]=field('Струны от 6-й к 1-й','text',gripText(f));
+ input.autocomplete='off';input.spellcheck=false;
+ const grid=el('div',null,'gripGrid'),tips=el('p','','muted'),err=el('p','','gripError');
+ err.setAttribute('role','alert');
+ const controls=el('div',null,'toolbar'),tools=el('div',null,'toolbar');
+ let start=1,finger=0,bar=false,first=null;
+ function fit(){const p=f.filter(v=>v>0);start=p.length?Math.min(20,Math.max(1,Math.min(...p))):1;if(Math.max(...p)<=5)start=1}
+ fit();
+ const saveBtn=button('Сохранить',()=>{
+  if(!readGrip(input.value)){err.textContent='Проверьте запись ладов';return}
+  const error=gripError({f,d});if(error){err.textContent=error;return}
+  if(first){err.textContent='Укажите второй край баррэ';return}
+  const g={id:edit?source.id:uid(),key:favoriteKey(std),f:f.slice(),d:d.slice(),updated:Date.now()};
+  state.grips??=[];
+  if(edit)state.grips=state.grips.map(x=>x.id===g.id?g:x);else state.grips.push(g);
+  save();back(gripRef(g))
+ },'primary');
+ function refresh(sync=true){
+  if(sync)input.value=gripText(f);
+  err.textContent='';saveBtn.disabled=false;
+  controls.replaceChildren();tools.replaceChildren();grid.replaceChildren();
+  const prev=button('−',()=>{start--;first=null;refresh()}),next=button('+',()=>{start++;first=null;refresh()});
+  prev.disabled=start===1;next.disabled=start===20;
+  controls.append(prev,el('strong','Лады '+start+'–'+(start+4)),next);
+  tools.append(el('span','Палец'));
+  for(let k=0;k<=4;k++){
+   const b=button(k?String(k):'—',()=>{finger=k;first=null;if(!k)bar=false;refresh()});
+   b.setAttribute('aria-pressed',String(finger===k));tools.append(b)
+  }
+  const toggle=button('Баррэ',()=>{bar=!bar;first=null;if(bar&&!finger)finger=1;refresh()});
+  toggle.setAttribute('aria-pressed',String(bar));tools.append(toggle);
+  tips.textContent=bar?(first?'Нажмите вторую струну на том же ладу.':'Укажите два края баррэ на одном ладу.'):'Нажмите на лад ещё раз, чтобы снять палец. Вверху × — не играть, ○ — открытая.';
+  grid.append(el('span','№'));
+  for(let i=0;i<6;i++)grid.append(el('span',String(6-i)));
+  grid.append(el('span',''));
+  for(let i=0;i<6;i++){
+   const top=button(f[i]<0?'×':f[i]===0?'○':String(f[i]),()=>{first=null;f[i]=f[i]===0?-1:0;d[i]=0;refresh()});
+   top.setAttribute('aria-label','Струна '+(6-i)+' · открыть или заглушить');grid.append(top)
+  }
+  for(let fret=start;fret<start+5;fret++){
+   grid.append(el('span',String(fret)));
+   for(let i=0;i<6;i++){
+    const active=f[i]===fret,begin=first&&first.i===i&&first.fret===fret;
+    const b=button('',()=>{
+     if(bar){
+      if(!first||first.fret!==fret){first={i,fret};refresh();return}
+      const lo=Math.min(first.i,i),hi=Math.max(first.i,i);first=null;
+      if(lo!==hi){
+       for(let j=lo;j<=hi;j++)if(j===lo||j===hi||f[j]<=fret){f[j]=fret;d[j]=finger}
+       bar=false
+      }
+     }else if(active&&(!finger||d[i]===finger)){f[i]=-1;d[i]=0}
+     else{f[i]=fret;d[i]=finger}
+     refresh()
+    },'gripCell');
+    b.setAttribute('aria-label','Струна '+(6-i)+', лад '+fret);
+    b.setAttribute('aria-pressed',String(active||!!begin));
+    for(let k=1;k<=4;k++){
+     const l=d.indexOf(k),r=d.lastIndexOf(k);
+     if(l<r&&i>=l&&i<=r&&f[l]===fret){
+      const strip=el('span',null,'barStrip');strip.style.left=i===l?'50%':'0';strip.style.right=i===r?'50%':'0';b.append(strip)
+     }
+    }
+    if(active||begin)b.append(el('span',begin?'…':d[i]||'•'));
+    grid.append(b)
+   }
+  }
  }
- if(!position)area.append(el('p','Расчётная позиция · проверьте удобство постановки','muted'));
- if(name)return;area.append(el('p','○ — открытая струна; × — не играть. Цифры внутри точек — номера пальцев, если известны. Стандартный строй E A D G B E.','muted'))}if(name){draw();return}const view=button('Просмотреть',()=>{current=0;draw()},'primary');a.append(view,button('Закрыть',done));builder(input,view,'Просмотреть');input.addEventListener('input',()=>area.replaceChildren());if(name)draw()}
+ input.oninput=()=>{
+  const vals=readGrip(input.value);
+  if(!vals){err.textContent='Нужно 6 струн. Лады 0–24, двузначные отделяйте пробелами.';saveBtn.disabled=true;return}
+  vals.forEach((v,i)=>{if(v!==f[i])d[i]=0;f[i]=v});first=null;fit();refresh(false)
+ };
+ enter(input,saveBtn);
+ body.append(lab,el('small','Примеры: [x21210] или x 10 12 12 11 10','muted'),controls,tools,grid,tips,err);
+ actions.append(button('Отмена',()=>back()),saveBtn);refresh();$('modal').scrollTop=0
+}
+function showChord(name=''){
+ const [b,a]=modal(name||'Справочник аккордов'),[label,input]=field('Название аккорда','text',name),area=el('div');
+ if(name)b.append(area);else b.append(label,area);
+ let current=0;
+ function draw(){
+  const n=input.value.trim(),std=canonical(n,systemOf());
+  area.replaceChildren();
+  if(!validChord(n)){area.append(el('p','Проверьте название аккорда'));return}
+  const v=gripVariants(std),key=favoriteKey(std);
+  current=clamp(current,0,Math.max(0,v.length-1));
+  const g=v[current],tools=el('div',null,'toolbar');
+  function openEditor(src,edit=false){
+   const scroll=$('modal').scrollTop;
+   gripEditor(n,std,src,edit,ref=>{
+    const [body,actions]=modal(name||'Справочник аккордов');
+    if(name)body.append(area);else body.append(label,panel,area);
+    if(!name){actions.append(view,close);shortcuts()}
+    if(ref)current=Math.max(0,gripVariants(std).findIndex(x=>gripRef(x)===ref));
+    draw();$('modal').scrollTop=scroll
+   })
+  }
+  if(!name)area.append(el('h2',n));
+  if(!g)area.append(el('p','Пока нет схемы. Можно добавить аппликатуру вручную.','muted'));
+  else{
+   const pos=layouts(std).find(x=>x.f.join()===g.f.join());
+   const caption=g.id?'Моя аппликатура':pos?(pos.inversion?n.split('/')[0]+'/'+displayName(FLATS[pos.bass],systemOf())+' · ':'')+pos.label:'Расчётная позиция · проверьте удобство постановки';
+   area.append(diagram(std,g.f,g.d),el('p',caption,'positionInfo'),el('p','6 → 1 · '+gripText(g.f),'muted'));
+   const chosen=state.favorites?.some(x=>x.key===key&&x.shape===gripRef(g));
+   if(v.length>1){
+    const nav=el('div',null,'chordnav');
+    nav.append(button('‹',()=>{current=(current+v.length-1)%v.length;draw()}),el('span',(current+1)+' / '+v.length),button('›',()=>{current=(current+1)%v.length;draw()}));
+    area.append(nav)
+   }
+   const mark=button(chosen?'★ Основная · снять':'☆ Сделать основной',()=>{
+    state.favorites=(state.favorites||[]).filter(x=>x.key!==key);
+    if(!chosen)state.favorites.push({key,shape:gripRef(g)});
+    save();current=0;draw()
+   },'favorite');
+   mark.setAttribute('aria-pressed',String(!!chosen));area.append(mark);
+   if(g.id){
+    tools.append(button('Изменить',()=>openEditor(g,true)),button('Удалить',async()=>{
+     if(!await ask('Удалить эту аппликатуру '+n+'?'))return;
+     state.grips=state.grips.filter(x=>x.id!==g.id);if(!name){b.querySelector('details')?.remove();shortcuts()}
+     state.favorites=(state.favorites||[]).filter(x=>x.shape!==gripRef(g));save();current=0;draw()
+    },'danger'))
+   }else tools.append(button('Копировать и изменить',()=>openEditor(g)))
+  }
+  tools.append(button('Добавить аппликатуру',()=>openEditor(null),'primary'));area.append(tools);
+  if(!name)area.append(el('p','○ — открытая струна, × — не играть. Цифры в кружках обозначают пальцы.','muted'))
+ }
+ let panel,view,close;
+ function shortcuts(){
+  if(name)return;
+  const keys=[...new Set((state.grips||[]).map(g=>g.key))];
+  if(keys.length){
+   const list=el('details'),row=el('div',null,'toolbar');
+   list.append(el('summary','Мои аппликатуры · '+state.grips.length),row);
+   for(const key of keys.sort()){
+    const n=displayName(key.replace(/(^|\/)A#/g,'$1Bb'),systemOf());
+    row.append(button(n,()=>{input.value=n;input.dispatchEvent(new CustomEvent('input',{detail:1}));view.click()}))
+   }
+   list.style.marginBottom='12px';list.style.cursor='pointer';b.prepend(list)
+  }
+ }
+ if(!name){
+  view=button('Просмотреть',()=>{current=0;draw();area.scrollIntoView({block:'nearest'})},'primary');
+  close=button('Закрыть',done);a.append(view,close);panel=builder(input,view);shortcuts();input.addEventListener('input',()=>{current=0;area.replaceChildren()})
+ }else draw()
+}
 function exportFile(date=new Date()){return new File([JSON.stringify({format:'nemo-songbook',version:1,exportedAt:date.toISOString(),...state},null,2)],backupName(date),{type:'application/json'})}
 function download(file){const url=URL.createObjectURL(file),a=el('a');a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function exchange(){const [b,a]=modal('Обмен между устройствами');b.append(el('p','Передайте файл библиотеки через AirDrop или другой способ, затем импортируйте его на принимающем устройстве.'),button('Поделиться через AirDrop',async()=>{const f=exportFile();try{if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e.name==='AbortError')return}download(f);toast('Файл подготовлен. Используйте Finder или «Файлы».')}),el('p','Если браузер не поддерживает передачу файлов через меню «Поделиться», будет предложено скачать файл.','muted'),button('Создать резервную копию',backup),el('p','Выберите файл, затем объедините библиотеки или полностью замените текущую.','muted'),button('Восстановить из резервной копии',()=>{$('fileInput').click()}));a.append(button('Закрыть',done))}
@@ -680,12 +858,13 @@ function builder(input,submit){
  group(mods,v=>v.replace('b','♭').replace('#','♯'),v=>{if(active.has(v))active.delete(v);else{active.delete((v[0]==='b'?'#':'b')+v.slice(1));active.add(v)}},v=>active.has(v));
  panel.append(bass);bass.onchange=update;refresh();
  input.addEventListener('input',e=>{
- if(!e.isTrusted)return;
+ if(!e.isTrusted&&!e.detail)return;
  const m=canonical(input.value,sys).match(/^([A-G])([#b♯♭]?)(m(?!aj))?([^/]*)(?:\/(.*))?$/);
  if(!m)return;
  root=m[1];sign=m[2].replace('♯','#').replace('♭','b');minor=!!m[3];suffix=m[4];bass.value=m[5]||'';
  active.clear();for(const x of mods)if(suffix.includes(x)){active.add(x);suffix=suffix.replace(x,'')}refresh()
  });
+ return panel;
 }
 function intervals(s,table){
  if(Object.hasOwn(table,s))return table[s];
@@ -723,9 +902,19 @@ async function merge(current,incoming){
  if(i<0){if(!next.songs.some(x=>comparable(x)===comparable(s))){next.songs.push(s);added++}}
  else if(comparable(next.songs[i])!==comparable(s)&&await ask('«'+s.title+'» отличается. Заменить местную версию?','Из копии','Оставить свою')){next.songs[i]=s;replaced++}
  }
+ next.grips??=[];
+ for(const g of incoming.grips||[]){
+   const i=next.grips.findIndex(x=>x.id===g.id);
+   if(i<0)next.grips.push(g);
+   else if(g.updated>next.grips[i].updated)next.grips[i]=g
+ }
  for(const field of ['lists','favorites']){
  const key=field==='lists'?'folder':'key';next[field]??=[];
- for(const x of incoming[field]||[])if(!next[field].some(y=>y[key]===x[key]))next[field].push(x)
+ for(const x of incoming[field]||[]){
+   const i=next[field].findIndex(y=>y[key]===x[key]);
+   if(i<0)next[field].push(x);
+   else if(field==='favorites'&&x.shape!==next[field][i].shape&&await ask('Заменить основную аппликатуру '+displayName(x.key,preferred())+'?','Из копии','Оставить свою'))next[field][i]=x
+ }
  }
  return {next,added,replaced}
 }
@@ -733,10 +922,10 @@ async function importFile(file){
  try{
  const incoming=validate(JSON.parse(await file.text()));
  const [b,a]=modal('Восстановить из резервной копии');
- b.append(el('p','В копии песен: '+incoming.songs.length+', папок: '+incoming.folders.length+'. Сейчас в библиотеке песен: '+state.songs.length+'.'));
+ b.append(el('p','В копии песен: '+incoming.songs.length+', папок: '+incoming.folders.length+', своих аппликатур: '+incoming.grips.length+'. Сейчас в библиотеке песен: '+state.songs.length+'.'));
  const msg=el('p','','danger');
  async function apply(full){
- if(full&&!await ask('Заменить всю библиотеку? Песни и папки, которых нет в копии, будут удалены.','Заменить'))return;
+ if(full&&!await ask('Заменить всю библиотеку? Песни, аппликатуры и папки, которых нет в копии, будут удалены.','Заменить'))return;
  const {next,added,replaced}=full?{next:incoming}:await merge(state,incoming);
  const old=state;state=next;
  try{const writing=save();done();await writing;$('filter').value='';$('folders').value='*';applyTheme();home();toast(full?'Библиотека восстановлена':'Добавлено: '+added+', обновлено: '+replaced)}
